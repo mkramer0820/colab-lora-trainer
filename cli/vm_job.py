@@ -432,7 +432,8 @@ def write_config(name, steps, level, save_every=250, lr=1e-4, rank=32, model="kr
 
 def probe_result(name, steps):
     """C1: outcome of one settings-probe run: reached `steps`, out of memory, still running; peak VRAM (nvidia-smi sampler) and
-    seconds per step parsed from the tqdm line of the log (last value, i.e. after warm-up)."""
+    seconds per step parsed from the tqdm line of the log (last value, i.e. after warm-up). Peaks are split by phase: pre (load,
+    text-encoder caching, step-0 sample), train (steps 1..N-1: what the probe judges), post (final sample render, save)."""
     P = _run_paths(name)
     txt = open(P["log"], errors="replace").read().replace("\r", "\n") if os.path.exists(P["log"]) else ""
     prog = re.findall(r"(\d+)/%d \[" % steps, txt)
@@ -442,14 +443,17 @@ def probe_result(name, steps):
         v, u = rate[-1]
         sec = float(v) if u == "s/it" else (1 / float(v) if float(v) else 0.0)
     try:
-        peak = json.load(open(f"{C}/{name}.vram.json")).get("peak_mb", 0)
+        vj = json.load(open(f"{C}/{name}.vram.json"))
     except Exception:
-        peak = 0
+        vj = {}
+    peak = vj.get("peak_mb", 0)
     q = _sh("nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits").stdout.strip()
     total = int(q.splitlines()[0]) if q else 0
     final = bool(glob.glob(f"{P['run_dir']}/{name}.safetensors")) or bool(glob.glob(f"{P['run_dir']}/*.safetensors"))
     _out(running=bool(_running(name)), step=int(prog[-1]) if prog else 0, oom=bool(re.search(r"out of memory|OutOfMemoryError|OOM", txt)),
-         done=final, sec_per_step=round(sec, 2), peak_gb=round(peak / 1024, 1), total_gb=round(total / 1024, 1), tail=_tail(P["log"], 4))
+         done=final, sec_per_step=round(sec, 2), peak_gb=round(peak / 1024, 1),
+         peak_pre_gb=round(vj.get("peak_pre_mb", 0) / 1024, 1), peak_train_gb=round(vj.get("peak_train_mb", 0) / 1024, 1),
+         peak_post_gb=round(vj.get("peak_post_mb", 0) / 1024, 1), train_samples=vj.get("train_samples", 0), total_gb=round(total / 1024, 1), tail=_tail(P["log"], 4))
 
 
 def probe_cleanup(name):
@@ -488,9 +492,23 @@ def start(name):
 # Memory probe (A5): samples nvidia-smi every 5 s while training runs and keeps the PEAK of the current training process, so
 # status shows the real peak instead of a 2-minute snapshot. A new training process (restart, new OOM level) resets it.
 _PROBE = r"""
-import json, os, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 cfg, out = sys.argv[1], sys.argv[2]
-st = {"peak_mb": 0, "total_mb": 0, "pid": 0, "samples": 0}
+# phases (from the tqdm step counter in the training log): pre = model load, text-encoder caching, step-0 sample, first step;
+# train = steps 1..N-1 (what the settings probe judges); post = step N onward (final sample render, save)
+log = os.path.join(os.path.dirname(cfg), "train_" + os.path.basename(cfg)[:-5] + ".log")
+st = {"peak_mb": 0, "total_mb": 0, "pid": 0, "samples": 0, "peak_pre_mb": 0, "peak_train_mb": 0, "peak_post_mb": 0, "train_samples": 0}
+def phase():
+    try:
+        with open(log, "rb") as f:
+            f.seek(0, 2); f.seek(max(0, f.tell() - 8192))
+            m = re.findall(r"(\d+)/(\d+) \[", f.read().decode("utf-8", "replace").replace("\r", "\n"))
+    except Exception:
+        return "pre"
+    if not m:
+        return "pre"
+    k, n = int(m[-1][0]), int(m[-1][1])
+    return "pre" if k < 1 else ("train" if k < n else "post")
 try:
     st.update(json.load(open(out)))
 except Exception:
@@ -500,18 +518,22 @@ while True:
     pids = [l.split()[0] for l in r.stdout.splitlines() if l and "pgrep" not in l and "venv/bin/python" in l]
     pid = int(pids[0]) if pids else 0
     if pid and pid != st["pid"]:
-        st.update(pid=pid, peak_mb=0, samples=0)          # new training process -> new peak
+        st.update(pid=pid, peak_mb=0, samples=0, peak_pre_mb=0, peak_train_mb=0, peak_post_mb=0, train_samples=0)   # new process -> new peaks
     if pid:
         q = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
                            capture_output=True, text=True).stdout.strip().splitlines()
         try:
             used, total = [int(x) for x in q[0].split(",")]
+            ph = phase()
             st.update(peak_mb=max(st["peak_mb"], used), total_mb=total, samples=st["samples"] + 1)
+            st["peak_%s_mb" % ph] = max(st["peak_%s_mb" % ph], used)
+            if ph == "train":
+                st["train_samples"] += 1
         except Exception:
             pass
     st["updated"] = time.time()
     json.dump(st, open(out + ".tmp", "w")); os.replace(out + ".tmp", out)
-    time.sleep(5)
+    time.sleep(3)
 """
 
 
@@ -832,6 +854,15 @@ def eval_scenes(E, tier="full", eval_steps=8):
         scenes.append({"i": i, "w": int(round(w * s / 32)) * 32, "h": int(round(h * s / 32)) * 32})
     steps = min(int(q["steps"]), int(eval_steps)) if q["steps"] else eval_steps
     return scenes, steps, f" | quick: {q['size']} px, {steps} steps, {len(scenes)} scenes"
+
+
+def eval_stop():
+    """Stop ONLY the eval's own processes (driver + the AI Toolkit run.py it started per checkpoint); the VM, the env and the
+    checkpoints stay. Safe to run twice."""
+    for pat in ("eval_driver.py", "eval_fast.py", f"run.py {OUT}/ev_"):
+        subprocess.run(["pkill", "-f", pat])
+    time.sleep(3)
+    _out(ok=True, running=bool(eval_running()))
 
 
 def eval_running():

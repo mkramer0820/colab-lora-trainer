@@ -95,6 +95,15 @@ def vm_ssh(call, timeout=120, tries=3):
     return None, False
 
 
+def keep_notice(what):
+    """Printed when a command exits early WITHOUT releasing the VM (Ctrl-C, error, failed setup): the VM stays assigned so a
+    following go / eval re-attaches without a new GPU wait, but it keeps costing units until it is released."""
+    cfg = (" --config " + str(C.COLAB_CONFIG)) if C.COLAB_CONFIG else ""
+    C.log(f"{what}. The VM '{C.SESSION}' is STILL ASSIGNED and keeps costing units; it was NOT released, so a following "
+          f"`cc_train.py go` / `eval` re-attaches without a new GPU wait. To release it: "
+          f"python cli/cc_train.py stop --model {C.MODEL}   or   colab{cfg} stop -s {C.SESSION}")
+
+
 def vm(call, timeout=120, tries=3):
     """Run vm_job.<call> on the VM; returns the parsed @@JSON dict, or None if the session is unreachable.
     Over `colab ssh` (own shell, never queues behind the Jupyter kernel). If ssh fails, ONE try through `colab exec` (WARN).

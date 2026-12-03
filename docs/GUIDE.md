@@ -45,7 +45,7 @@ colab --auth=oauth2 sessions
 
 Example:
 ```
-python cli/cc_train.py go --model flux3_klein --steps 3000 --a100-40 --retry-sec 30 --ask-min 10 --beep --quiet --out "G:\My Drive\lora\mylora_flux3"
+python cli/cc_train.py go --model flux3_klein --steps 3000 --a100-40 --retry-sec 30 --ask-min 10 --beep --quiet --out out\mylora_flux3
 ```
 
 ## What `go` does

@@ -19,7 +19,23 @@ def turbo_eval(steps=None, final=True):
     C.log(f"reference sheets started ({json.load(open(C.MODELS_JSON))[C.MODEL]['eval_label']}, driver {C.EVAL_DRIVER}"
           f"{' UNVERIFIED' if C.EVAL_DRIVER == 'fast' else ''}, tier {C.EVAL_TIER}): {', '.join(r['candidates'])} x "
           f"{r.get('scenes') or 18} scenes (5-15 min per checkpoint at full tier + one model download)")
-    t0, st = time.time(), {}
+    t0 = time.time()
+    try:
+        st = _wait_eval(t0)
+    except BaseException as e:   # Ctrl-C or any error: stop only this eval's own job, keep the VM
+        try:
+            co.vm("eval_stop()", timeout=60, tries=1)
+        except BaseException:
+            C.log("WARN could not stop the eval job on the VM (session unreachable?)")
+        co.keep_notice("eval interrupted (Ctrl-C), its render job on the VM was stopped" if isinstance(e, KeyboardInterrupt)
+                       else f"eval stopped early ({type(e).__name__}: {str(e)[:120]}), its render job on the VM was stopped")
+        raise
+    _fetch_eval(st)
+
+
+def _wait_eval(t0):
+    """Poll eval_status every minute until the render job ends; returns the last status."""
+    st = {}
     while time.time() - t0 < C.EVAL_MAX_MIN * 60:
         time.sleep(60)
         st = co.vm("eval_status()", timeout=60) or {}
@@ -34,6 +50,11 @@ def turbo_eval(steps=None, final=True):
             break
     else:
         C.log(f"eval still running after {C.EVAL_MAX_MIN} min -> downloading what exists")
+    return st
+
+
+def _fetch_eval(st):
+    """Download the sheets and images of a finished (or timed-out) eval."""
     if st.get("tail") and not st.get("files"):
         C.log("eval produced no grids. Last log lines:\n  " + "\n  ".join(st["tail"]))
     dest = C.LOCAL_OUT / "eval_turbo"
@@ -151,11 +172,11 @@ def eval_only(ckpt_text, keep=False, drive=False):
         sys.exit(1)
     g = se.acquire()
     if se.bootstrap(g, drive, data=False) is not True:
-        C.log("STOP: setup failed. VM kept; run eval again to retry, or stop to release it."); sys.exit(1)
+        co.keep_notice("eval STOPPED: setup failed"); sys.exit(1)
     co.vm(f"mkdirs('/content/output/{C.NAME}')", timeout=60)
     for vm_name, f in have:
         if not put_ckpt(vm_name, f, opt=False):
-            C.log(f"STOP: could not put {vm_name} on the VM. VM kept."); sys.exit(1)
+            co.keep_notice(f"eval STOPPED: could not put {vm_name} on the VM"); sys.exit(1)
     C.STATE["phase"] = "eval"
     turbo_eval(steps=steps, final=final)
     if not keep:

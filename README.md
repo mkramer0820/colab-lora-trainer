@@ -19,6 +19,8 @@ Supported base models (`--model`):
 "Untested" means the config was written from AI Toolkit's source and has not yet been run end to end. Others can be added in
 `cli/models.json` ([guide](docs/GUIDE.md#adding-a-model)).
 
+**New to this? Read [docs/FOR_DUMMIES.md](docs/FOR_DUMMIES.md): every step, copy and paste, no experience needed.**
+
 ## Quick start (Windows PowerShell 7; any OS with Python 3.10+ works)
 
 1. **Requirements:**
@@ -72,9 +74,11 @@ python scripts/test_cc_probe.py
 python scripts/test_cc_hub.py
 python scripts/test_cc_prefetch.py
 python scripts/test_cc_samples.py
+python scripts/test_cc_keepvm.py
 ```
 
 ## Docs
+- [docs/FOR_DUMMIES.md](docs/FOR_DUMMIES.md): start here. Plain step-by-step guide for a first run.
 - [docs/GUIDE.md](docs/GUIDE.md): full guide, every option, troubleshooting.
 - [docs/DATASET.md](docs/DATASET.md): dataset format, captions, the no-trigger set, review tools.
 - [docs/LESSONS.md](docs/LESSONS.md): settings that worked, and everything that broke, from a first real LoRA.
