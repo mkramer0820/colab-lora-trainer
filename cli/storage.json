@@ -1,0 +1,9 @@
+{
+ "_doc": "Where checkpoints live besides the PC. hub_repo: a PRIVATE Hugging Face model repo, files at <run name>/<file>. The VM downloads from it (fast, no browser sign-in, uses the HF_TOKEN already sent to the VM). Empty = not used. Override per PC with HF_RUNS_REPO in .env. Upload with scripts/push_ckpts_to_hub.py.",
+ "hub_repo": "",
+ "order": [
+  "hub",
+  "drive",
+  "upload"
+ ]
+}
