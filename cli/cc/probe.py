@@ -150,7 +150,7 @@ def run_one(level, batch, gc):
 def probe(candidates, go=False, keep=False):
     """Entry point for `cc_train.py probe`."""
     from . import session as se
-    M = json.load(open(C.MODELS_JSON))[C.MODEL]
+    M = C.registry()[C.MODEL]
     if not go:
         C.log(f"DRY RUN: would acquire an A100 and try, for model {C.MODEL}: " +
               ", ".join(f"batch {b} gc {'on' if g else 'off'}" for b, g in candidates) +

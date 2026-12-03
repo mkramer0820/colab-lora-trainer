@@ -1,8 +1,7 @@
 {
- "_doc": "Edit for your LoRA. trigger: the made-up word written inline in every trigger caption. file_prefix: dataset files are <prefix>_<id>.png/.txt, no-trigger images <prefix>_nNNN. session: colab session name. default_name: run name when --name is not given. drive_folder: only used with --drive.",
+ "_doc": "Edit for your LoRA. trigger: the made-up word written inline in every trigger caption. file_prefix: dataset files are <prefix>_<id>.png/.txt, no-trigger images <prefix>_nNNN. default_name: run name when --name is not given. drive_folder: only used with --drive (Google Drive fallback). The Colab session name is runtime.session in cc_config.yaml / cc_config.local.yaml.",
  "trigger": "mytrgr",
  "file_prefix": "mylora",
- "session": "lora01",
  "default_name": "mylora_krea2_r32",
  "drive_folder": "lora/training"
 }

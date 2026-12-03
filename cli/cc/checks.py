@@ -90,11 +90,14 @@ def check():
     for f in (C.VM_JOB, C.PROJECT_JSON, C.MODELS_JSON, C.EVAL_PROMPTS, C.ENV_DIR / "ai-toolkit.commit", C.ENV_DIR / "requirements.lock.txt"):
         C.log(("ok      " if f.exists() else "MISSING ") + str(f))
         ok &= f.exists() or f.parent == C.ENV_DIR   # env files optional (unpinned build)
-    M = json.load(open(C.MODELS_JSON))[C.MODEL]
+    M = C.registry()[C.MODEL]
     C.log(f"model {C.MODEL}: train {M['train_repo']} | sheets {M['eval_label']} | status {M['status']} | run name {C.NAME}, {C.STEPS} steps")
     try:   # gated repos (FLUX.3) need the licence accepted on huggingface.co with the token's account
         from huggingface_hub import HfApi
-        for repo in {M["train_repo"], M["eval_repo"]}:
+        repos = {M["train_repo"], M["eval_repo"]}
+        for pr in (M.get("eval_profiles") or {}).values():   # eval profiles: their base repo and the extra LoRA repo
+            repos |= {pr.get("eval_repo", M["eval_repo"])} | ({pr["extra_lora"]["repo"]} if pr.get("extra_lora") else set())
+        for repo in sorted(repos):
             try:
                 api = HfApi(token=C.hf_token())
                 # model_info passes on gated repos even without access; auth_check fails like the real download does
@@ -104,8 +107,29 @@ def check():
                 ok = False; C.log(f"ERROR   HF access {repo}: {type(e).__name__} -> open https://huggingface.co/{repo} and accept the licence")
     except ImportError:
         C.log("SKIPPED HF access check (pip install huggingface_hub to enable)")
-    ck = tr.newest_ckpt()
-    if ck and C.STEPS > ck[1]:
+    from .stores import StoreError
+    plan = C.storage_plan()
+    C.log("storage: " + plan.describe())
+    seen_locs = []
+    for loc in plan.write + plan.read:
+        if loc.raw in seen_locs:
+            continue
+        seen_locs.append(loc.raw)
+        good, txt = plan.adapter(loc).check()
+        ok &= good
+        C.log(("ok      " if good else "ERROR   ") + f"store {loc.raw}: {txt}")
+    if C.PC_COPY != "full" and not plan.write:
+        ok = False; C.log(f"ERROR   --pc-copy {C.PC_COPY} but no write location: nothing would keep the checkpoints. Set HF_RUNS_REPO in .env, "
+                          "storage.write in cc_config.local.yaml, or use --pc-copy full")
+    ck, rem = tr.newest_ckpt(), None
+    try:
+        rem = tr.remote_newest() if not C.STATE.get("eval_only") else None
+    except StoreError as e:
+        ok = False; C.log(f"ERROR   {e}")
+    if rem and (not ck or rem[1] > ck[1]) and C.STEPS > rem[1]:
+        C.log(f"resume: newest checkpoint is in the HF repo: {rem[0]} (step {rem[1]}"
+              + (f"; this PC has step {ck[1]}" if ck else "; none on this PC") + f") -> trains {rem[1]}..{C.STEPS}; the VM downloads it itself")
+    elif ck and C.STEPS > ck[1]:
         opt = C.LOCAL_OUT / "optimizer.pt"
         C.log(f"resume: {ck[0].name} (step {ck[1]}) -> trains {ck[1]}..{C.STEPS}; optimizer.pt "
             + (f"present ({opt.stat().st_size / 1e6:.0f} MB)" if opt.exists() else
@@ -118,7 +142,8 @@ def check():
     try:
         C.LOCAL_OUT.mkdir(parents=True, exist_ok=True)
         (C.LOCAL_OUT / ".write_test").write_text("ok"); (C.LOCAL_OUT / ".write_test").unlink()
-        C.log(f"checkpoints download to {C.LOCAL_OUT} ({len(list(C.LOCAL_OUT.glob('*.safetensors')))} there now)")
+        C.log(f"this PC's run folder: {C.LOCAL_OUT} ({len(list(C.LOCAL_OUT.glob('*.safetensors')))} checkpoints there now); "
+              f"--pc-copy {C.PC_COPY}: " + {"full": "everything is downloaded", "light": "samples only", "none": "nothing is downloaded"}[C.PC_COPY])
     except OSError as e:
         ok = False; C.log(f"ERROR cannot write checkpoint folder {C.LOCAL_OUT}: {e}  -> pass --out DIR")
     C.log("CHECK PASSED" if ok else "CHECK FAILED")

@@ -12,21 +12,65 @@ def newest_ckpt():
     return (ck[-1], int(m.group(1))) if m else None
 
 
+def remote_run():
+    """(files, location): {file: size} of this run in the first HF read location that holds it ({} and the first location when none
+    does), or ({}, None) when no HF location is configured. Raises StoreError when a listing FAILS (unknown is not 'empty')."""
+    plan = C.storage_plan()
+    locs = plan.hf_read()
+    for loc in locs:
+        files = plan.adapter(loc).list(C.NAME)
+        if files:
+            return files, loc
+    return {}, (locs[0] if locs else None)
+
+
+def remote_newest():
+    """(file name, step, size, location) of the highest-numbered checkpoint in the HF read locations, or None."""
+    files, loc = remote_run()
+    best = None
+    for n, sz in files.items():
+        m = re.fullmatch(re.escape(C.NAME) + r"_(\d{6,})\.safetensors", n)
+        if m and (best is None or int(m.group(1)) > best[1]):
+            best = (n, int(m.group(1)), sz, loc)
+    return best
+
+
+def resume_step():
+    """Step of the newest checkpoint to resume from, on this PC or in the HF repo; None when there is none. Raises StoreError."""
+    loc, rem = newest_ckpt(), remote_newest()
+    steps = [x[1] for x in (loc, rem) if x]
+    return max(steps) if steps else None
+
+
 def push_resume():
-    """Upload the newest local step checkpoint + optimizer so a fresh VM resumes instead of restarting.
-    Returns the step, 0 when there is nothing to resume, or None when the upload failed (then do NOT start)."""
+    """Put the newest step checkpoint + optimizer on the VM (from the HF repo when it has a newer one than this PC, else by the read
+    order: HF, Drive if on, this PC) so a fresh VM resumes instead of restarting.
+    Returns the step, 0 when there is nothing to resume, or None when it failed (then do NOT start)."""
+    from .stores import StoreError
     ck = sorted(C.LOCAL_OUT.glob(f"{C.NAME}_*.safetensors"))
-    if not ck:
+    try:
+        rem = remote_newest()
+    except StoreError as e:
+        C.log(f"ERROR resume: {e}. Not starting: an unreadable HF repo could hide a checkpoint and the run would restart at step 0")
+        return None
+    lstep = int(re.search(r"_(\d{6,})\.safetensors$", ck[-1].name).group(1)) if ck else -1
+    if not ck and not rem:
         return 0
     co.vm(f"mkdirs('/content/output/{C.NAME}')", timeout=60)
-    from .evalrun import put_ckpt   # hub -> drive -> upload, order from cli/storage.json
-    if not put_ckpt(ck[-1].name, ck[-1], opt=not C.FRESH_OPT):
-        return None
+    from .evalrun import put_ckpt   # read order from the storage plan
+    if rem and rem[1] > lstep:
+        name, step = rem[0], rem[1]
+        C.log(f"newest checkpoint is in the HF repo (step {step}; this PC has {'step %d' % lstep if ck else 'none'})")
+        if not put_ckpt(name, None, opt=not C.FRESH_OPT, size=rem[2]):
+            return None
+    else:
+        name, step = ck[-1].name, lstep
+        if not put_ckpt(ck[-1].name, ck[-1], opt=not C.FRESH_OPT):
+            return None
     c = co.vm(f"clean_run_dir({C.NAME!r})", timeout=60) or {}
     if c.get("moved"):
         C.log(f"  moved out of the run folder: {c['moved']}")
-    step = int(re.search(r"_(\d{6,})\.safetensors$", ck[-1].name).group(1))
-    C.log(f"resume from {ck[-1].name} (step {step})")
+    C.log(f"resume from {name} (step {step})")
     return step
 
 
@@ -70,12 +114,19 @@ def fetch_samples(rels):
     return got
 
 
-def sync(files, seen, final=False, opt_mtime=0):
+def pc_wants(rel, full=False):
+    """--pc-copy: full = everything, light = samples only, none = nothing. full=True forces everything (rescue copy)."""
+    mode = "full" if full else C.PC_COPY
+    return mode == "full" or (mode == "light" and rel.startswith("samples/"))
+
+
+def sync(files, seen, final=False, opt_mtime=0, full=False):
     """Download checkpoints/samples that are new or changed. While training, only files whose size held steady since the
-    last poll (finished writing). optimizer.pt is rewritten in place at every save, so it is fetched with each new checkpoint."""
+    last poll (finished writing). optimizer.pt is rewritten in place at every save, so it is fetched with each new checkpoint.
+    Which files come to this PC depends on --pc-copy (full / light = samples / none); full=True overrides it."""
     got, batch = 0, []
     for rel, size in sorted(files.items()):
-        if rel == "optimizer.pt":
+        if rel == "optimizer.pt" or not pc_wants(rel, full):
             continue
         loc = C.LOCAL_OUT / rel
         is_final = final and rel == f"{C.NAME}.safetensors"
@@ -95,11 +146,11 @@ def sync(files, seen, final=False, opt_mtime=0):
     # optimizer.pt is overwritten in place at every save (same size each time), so track its save time instead:
     # fetch it once its mtime has held still for one poll and differs from the copy we have.
     om = opt_mtime or 0
-    if om and seen.get("_opt_seen") == om and seen.get("_opt_have") != om:
+    if om and pc_wants("optimizer.pt", full) and seen.get("_opt_seen") == om and seen.get("_opt_have") != om:
         if co.download(f"/content/output/{C.NAME}/optimizer.pt", C.LOCAL_OUT / "optimizer.pt"):
             got += 1; seen["_opt_have"] = om
     fin, num = C.LOCAL_OUT / f"{C.NAME}.safetensors", C.LOCAL_OUT / f"{C.NAME}_{C.STEPS:09d}.safetensors"
-    if final and fin.exists() and seen.get("_final_have") and not num.exists():   # A2: resume finds the true last step
+    if final and pc_wants(f"{C.NAME}.safetensors", full) and fin.exists() and seen.get("_final_have") and not num.exists():   # A2: resume finds the true last step
         shutil.copyfile(fin, num)
         C.log(f"  final checkpoint also saved as {num.name} (resume picks the highest-numbered file)")
     keep = {k: seen[k] for k in ("_opt_have", "_final_have") if k in seen}
@@ -126,7 +177,7 @@ def save_cache_listing():
 
 def wait_hub_upload(name, max_min=15, every=30):
     """C4: before the VM is released, wait until the VM's Hub uploader has nothing pending (final checkpoint included).
-    Gives up after max_min minutes with a clear line; never raises."""
+    Gives up after max_min minutes with a clear line; never raises. Returns True when everything is uploaded."""
     t0 = time.time()
     while time.time() - t0 < max_min * 60:
         hs = co.vm(f"hub_status({name!r})", timeout=60) or {}
@@ -134,8 +185,9 @@ def wait_hub_upload(name, max_min=15, every=30):
             C.log(f"Hub upload complete ({hs.get('uploaded', 0)} files this session, last {hs.get('last', '-')})"); return True
         C.log(f"waiting for the Hub upload: {hs.get('pending', '?')} pending" + (f", ERROR {hs['error']}" if hs.get("error") else ""))
         time.sleep(every)
-    C.log(f"Hub upload NOT finished after {max_min} min: files still on the VM would be lost when it is released. "
-          "Checkpoints are on the PC anyway; use scripts/push_ckpts_to_hub.py to upload them")
+    C.log(f"STORE FAIL: the HF upload is NOT finished after {max_min} min: files still on the VM would be lost when it is released."
+          + (" Checkpoints are on the PC anyway; use scripts/push_ckpts_to_hub.py to upload them" if C.PC_COPY == "full" else
+             " --pc-copy is not full, so go downloads them to this PC now"))
     return False
 
 

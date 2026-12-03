@@ -11,8 +11,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ORDER = ["", "x", "v", "p", "m", "c", "d", "a", "n"]
-NAMES = {"": "v1 base", "x": "x", "v": "v2 poses", "p": "pairs", "m": "matched", "c": "creatures", "d": "detail",
-         "a": "angles", "n": "no-trigger reg"}
+NAMES = {"": "set", "x": "x", "v": "v", "p": "p", "m": "m", "c": "c", "d": "d", "a": "a", "n": "no-trigger"}
 T, COLS, CAPH, PER = 300, 5, 70, 20
 
 

@@ -35,4 +35,9 @@ class _Proxy:
         setattr(self._owner(name) or _MODS[0], name, value)
 
 
+# Tests must never reach the user's real HF repo: start every test with a plan that has no location at all (a test that needs
+# locations sets cc.PLAN itself, with fake adapters/APIs).
+import cc.stores as _stores
+importlib.import_module("cc.common").PLAN = _stores.make_plan(drive=False, hub_repo="", order=["upload"])
+
 cc = _Proxy()

@@ -1,23 +1,22 @@
 {
- "_doc": "Test scenes. The first 8 are the training samples (first 4 on smaller cards); all are rendered after training per checkpoint. {trigger} is replaced from project.json. Replace these with real scenes from your own use: fights or actions at depth, groups, back views, look-alike traps (BLEED) and no-trigger controls.",
+ "_doc": "Test scenes. The first 8 are the training samples (first 4 on smaller cards); all are rendered after training per checkpoint. {trigger} is replaced from project.json. Replace these with real scenes from your own use: actions at depth, groups, back views, look-alike traps (BLEED) and no-trigger controls. Keep the labels unique.",
  "seed": 777,
  "multiplier": 1.0,
  "steps": 8,
  "guidance": 1.0,
  "quick": {
-  "_doc": "cc_train.py eval --eval-tier quick: these scenes only (by label), short side 'size' px, at most 'steps' steps (never more than the model's eval_steps). Pick your most telling scenes (look-alike traps and the no-trigger control).",
+  "_doc": "cc_train.py eval --eval-tier quick: these scenes only (by label), shorter side 'size' px, the model's FULL step count (cutting steps softens detail). For screening 8+ checkpoints only; pick the final checkpoint on the full tier.",
   "labels": [
    "fight at depth",
-   "BLEED horned ogre",
+   "BLEED look-alike A",
    "back view",
    "NO TRIGGER control",
-   "BLEED horned helmet",
+   "BLEED look-alike B",
    "group of three",
-   "BLEED stag and ram",
+   "BLEED look-alike C",
    "very wide"
   ],
-  "size": 768,
-  "steps": 20
+  "size": 768
  },
  "prompts": [
   {
@@ -25,70 +24,70 @@
    "w": 1536,
    "h": 1024,
    "style": "photo",
-   "prompt": "A wide action shot at knee height, 28mm lens feel; the figure on the left third, the creature filling the right half.\n\nA tall man with long white hair in a black coat wears the {trigger}. His whole body is turned toward the creature as he dodges and cuts upward with a sword.\n\nA creature twice his height with a black shell and four clawed arms lunges at him; its head is smooth and domed with glowing red eyes.\n\nA ruined colonnade in heavy rain, broken stone in the foreground, lightning behind. Cold grey light.\n\nOnly the main figure wears the {trigger}. Every other person shows a bare face, and every creature keeps its own head and horns.\n\nStyle: cinematic photograph, natural film grain, realistic materials."
+   "prompt": "A wide action shot at knee height, 28mm lens feel; the figure on the left third, a large creature filling the right half.\n\nA tall person in a dark coat carries the {trigger} and is turned toward the creature, mid-dodge, one arm raised.\n\nA creature twice the person's height with a black shell and four clawed arms lunges forward; its head is smooth and domed.\n\nA ruined colonnade in heavy rain, broken stone in the foreground, lightning behind. Cold grey light.\n\nOnly the main figure has the {trigger}. Every other person or creature looks as it normally would.\n\nStyle: cinematic photograph, natural film grain, realistic materials."
   },
   {
-   "label": "BLEED horned ogre",
+   "label": "BLEED look-alike A",
    "w": 1536,
    "h": 1024,
    "style": "paint",
-   "prompt": "A wide action shot from slightly below, 28mm lens feel.\n\nA slender woman with short black hair in leather armor wears the {trigger}, blocking a club with her blade.\n\nA red-skinned ogre twice her height with its own bare snarling face, two yellow tusks and two short straight horns swings a spiked club.\n\nA burning village at night, embers in the air. Orange firelight.\n\nOnly the main figure wears the {trigger}. Every other person shows a bare face, and every creature keeps its own head and horns.\n\nStyle: dark painterly fantasy, thick visible brush strokes, heavy chiaroscuro."
+   "prompt": "A medium-wide shot at eye level.\n\nA stocky red-skinned giant stands in a canyon, holding a stone club. It has an ordinary face and a thick beard.\n\nNo {trigger} anywhere in the picture. A small campfire burns at its feet; dusk light.\n\nStyle: painterly fantasy illustration, visible brush strokes."
   },
   {
    "label": "back view",
    "w": 1024,
    "h": 1536,
    "style": "anime",
-   "prompt": "A vertical full-body shot from behind and below; the creature faces the figure and the camera.\n\nA young man in a grey hoodie wears the {trigger}; we see his back and the side of the object past his ear as he braces with a staff.\n\nA horse-sized grey wolf leaps at him with jaws open; its head is its own bare wolf head with yellow eyes.\n\nA snowy pine forest at dusk, snow kicked up. Cold blue light.\n\nOnly the main figure wears the {trigger}. Every other person shows a bare face, and every creature keeps its own head and horns.\n\nStyle: TV anime key frame, clean line art, two-tone cel shading."
+   "prompt": "A vertical shot from behind and slightly above, 35mm lens feel.\n\nA person in a long cloak walks away from the camera up a stone staircase toward a distant tower. They carry the {trigger}, visible from behind.\n\nMist drifts between the steps; low evening sun on the right edge.\n\nStyle: anime key visual, clean line work, soft gradients."
   },
   {
    "label": "NO TRIGGER control",
    "w": 1536,
    "h": 1024,
    "style": "photo",
-   "prompt": "A medium shot at eye level, 35mm lens feel.\n\nA tall man with long white hair in a black coat, his face uncovered, holds a sword on a cliff.\n\nA stormy sea far below, wind in his hair. Grey overcast light.\n\nStyle: cinematic photograph, natural film grain, realistic materials."
+   "prompt": "A medium shot at eye level.\n\nA person sits at a wooden table in a small kitchen, reading a letter. Plain clothes, no special objects.\n\nWarm morning window light, steam rising from a cup.\n\nStyle: candid photograph, natural colors."
   },
   {
-   "label": "BLEED horned helmet",
+   "label": "BLEED look-alike B",
    "w": 1536,
    "h": 1024,
    "style": "oil",
-   "prompt": "A medium action shot at eye level, 35mm lens feel; both fighters turned toward each other, blades crossed.\n\nA slender man with messy black hair in a black tunic wears the {trigger}, pushing in.\n\nA broad warrior in an iron helmet with two big outward-curving side horns, his own bearded face visible, presses an axe against the blade.\n\nA snowy cliff in a blizzard. Cold grey daylight.\n\nOnly the main figure wears the {trigger}. Every other person shows a bare face, and every creature keeps its own head and horns.\n\nStyle: classical oil painting, glazed layers, visible canvas texture."
+   "prompt": "A medium shot, slightly low angle.\n\nA knight in plain steel armor with a plain round helmet stands on a battlement. The helmet belongs to the armor.\n\nNo {trigger} anywhere in the picture. Overcast sky, banners moving in the wind.\n\nStyle: oil painting, dramatic chiaroscuro."
   },
   {
    "label": "group of three",
    "w": 1536,
    "h": 1024,
    "style": "manhwa",
-   "prompt": "A medium-wide shot at eye level, 35mm lens feel; three people walk side by side.\n\nIn the middle, a man with long white hair in a dark green scout tunic wears the {trigger}, head turned to his companion.\n\nOn his left, a man with auburn hair and a bare face carries a longbow. On his right, a woman with silver hair and a bare face wears white armor.\n\nA forest trail in late afternoon, dappled sunlight.\n\nOnly the main figure wears the {trigger}. Every other person shows a bare face, and every creature keeps its own head and horns.\n\nStyle: Korean manhwa illustration, clean thin lines, soft cel shading."
+   "prompt": "A wide shot at eye level, three people walking side by side down a market street.\n\nThe person in the middle carries the {trigger}. The other two have nothing special: one wears a green scarf, one carries a basket.\n\nStalls, lanterns and a crowd behind them; late afternoon.\n\nOnly the person in the middle has the {trigger}.\n\nStyle: manhwa illustration, crisp color, strong outlines."
   },
   {
-   "label": "BLEED stag and ram",
+   "label": "BLEED look-alike C",
    "w": 1536,
    "h": 1024,
    "style": "ink",
-   "prompt": "A wide shot from a low angle, 24mm lens feel.\n\nA man with messy black hair in a black tunic wears the {trigger}, mid-leap between two charging animals.\n\nOn the left, a giant stag with wide branching antlers. On the right, a wild ram with thick tightly coiled horns.\n\nA rocky mountain pass, dust flying. Overcast light.\n\nOnly the main figure wears the {trigger}. Every other person shows a bare face, and every creature keeps its own head and horns.\n\nStyle: black ink illustration with splatter on textured paper, mostly monochrome."
+   "prompt": "A medium-wide shot.\n\nTwo stags face each other across a frozen stream, both with large antlers. Reeds and snow around them.\n\nNo {trigger} anywhere in the picture.\n\nStyle: black ink wash on paper, high contrast."
   },
   {
    "label": "very wide",
    "w": 1536,
    "h": 1024,
    "style": "comic",
-   "prompt": "A very wide shot; the two fighters are about one sixth of the frame height.\n\nA tall man with long white hair in a black coat wears the {trigger}, dueling on a cliff edge.\n\nA knight in a smooth domed steel helm swings a greatsword at him.\n\nA misty valley far below, sunset behind them.\n\nOnly the main figure wears the {trigger}. Every other person shows a bare face, and every creature keeps its own head and horns.\n\nStyle: graphic novel illustration, bold inks, flat colors."
+   "prompt": "An extreme wide high-angle shot, 24mm lens feel, looking down across a wide valley.\n\nA tiny figure stands on a ridge in the lower third and holds up the {trigger}; a long caravan winds through the valley below.\n\nStyle: comic book panel, flat colors, bold shadows."
   },
   {
    "label": "top-down",
    "w": 1024,
    "h": 1024,
    "style": "wood",
-   "prompt": "A shot from directly overhead.\n\nA man with messy black hair in a black tunic wears the {trigger}, ringed by four bandits with bare faces, cutting at the nearest one.\n\nWet cobblestones, lantern light from the edges.\n\nOnly the main figure wears the {trigger}. Every other person shows a bare face, and every creature keeps its own head and horns.\n\nStyle: Japanese woodblock print, flat color areas, bold carved outlines."
+   "prompt": "A top-down shot of a workbench.\n\nThe {trigger} lies in the center on a cloth, with a few tools laid out neatly beside it.\n\nStyle: carved wood relief look, warm tones."
   },
   {
-   "label": "NO TRIGGER horned ogre alone",
+   "label": "NO TRIGGER look-alike alone",
    "w": 1536,
    "h": 1024,
    "style": "paint",
-   "prompt": "A medium shot at eye level.\n\nA red-skinned ogre with its own bare snarling face, two yellow tusks and two short straight horns roars at the camera, holding a spiked club. No mask anywhere.\n\nA burning village at night. Orange firelight.\n\nStyle: dark painterly fantasy, thick visible brush strokes, heavy chiaroscuro."
+   "prompt": "A medium shot at eye level.\n\nA lone red-skinned giant with an ordinary face and a thick beard sits on a rock at the edge of a cliff, looking at the sea.\n\nNo {trigger} anywhere in the picture.\n\nStyle: painterly fantasy illustration."
   }
  ]
 }

@@ -1,0 +1,77 @@
+# cc_config.yaml: every cc_train setting in one place. COMMITTED: placeholders and defaults only, no personal values.
+# Your real values go in cc_config.local.yaml (same keys, git-ignored, read after this file). Secrets never go in either file:
+# HF_TOKEN etc. stay in .env (a token-like value here is refused).
+#
+# Precedence, later wins, no exceptions:
+#   built-in default < cli/models.json[<model>] < cc_config.yaml < cc_config.local.yaml < --config FILE < env / .env (CC_<SECTION>_<KEY>,
+#   e.g. CC_TRAIN_BATCH=2; HF_RUNS_REPO is the shortcut for storage.hub_repo) < command-line flag.
+# A flag on the command line ALWAYS wins, lists included (a flag list replaces the config list, it never appends).
+# Every value below is shown at its built-in default; remove the leading "# " to change one.
+# See what a run will use, and where each value comes from:   python cli/cc_train.py config --model <model>
+# Unknown keys, wrong types and bad values are errors that name the key path (no silent ignores).
+
+project:
+  # model: krea2              # --model: an entry of cli/models.json (krea2, moss, flux3_klein, zimage)
+  # name: null                # --name: run name = checkpoint prefix and output folder (default: mylora_<model>_r32)
+  # zip: null                 # --zip: dataset zip, or a folder of part zips
+  # out: null                 # --out: where checkpoints, samples and logs go on this PC
+  # prompts: null             # --prompts: sample + reference-sheet prompts (file in cli/prompts/ or a path)
+
+runtime:
+  # session: lora01             # --session: Colab session name
+  # colab_config: null        # --colab-config: separate colab session-state file (a test session must never share the training one)
+  # ssh_key: null             # --ssh-key
+  # ssh: true                 # --ssh / --no-ssh: VM calls over `colab ssh`
+  # scp: true                 # --scp / --no-scp: files over scp
+  # upload_workers: 1         # --upload-workers (parallel parts in the `colab upload` fallback only)
+  # ask_min: null             # --ask-min: minutes one GPU request waits (default 15)
+  # retry_sec: null           # --retry-sec: seconds between GPU requests (default 90-180)
+  # any_a100: false           # --any-a100 / --no-any-a100
+  # a100_40: false            # --a100-40 / --no-a100-40
+  # quiet: false              # --quiet / --no-quiet
+  # beep: false               # --beep / --no-beep
+  # env_cache: true           # --env-cache / --no-env-cache: restore the packed environment (HF repo env/env_<fingerprint>.tar.zst) instead of
+  #                           #   building, and save one after a normal build. Needs an HF write location; any failure = normal build
+  # env_cache_refresh: false  # --env-cache-refresh: build normally and replace the archive of this fingerprint
+  # env_session: lt_envbuild  # --env-session: only for `env-build --where colab`, which is refused (Colab CPU runtimes refuse ssh, 403)
+  # env_where: wsl            # --where wsl | colab: where `env-build` builds. wsl = WSL on this PC (works); colab = refused
+
+storage:
+  # Locations are plain strings: hf://<hf-user>/<private-repo>[/sub/folder] (built), drive (built, off unless asked), local = this PC.
+  # Not built yet, rejected with an error: hf://buckets/..., rclone remotes (name:path), s3://, gs://.
+  # write: []                 # --write: where the VM pushes checkpoints, optimizer, samples, status.json, train.log.
+  #                           #   empty + HF_RUNS_REPO in .env  =  [hf://<HF_RUNS_REPO>]
+  # read: []                  # --read: where a resume/eval takes checkpoints from, first that has the file wins.
+  #                           #   empty = [hf://<HF_RUNS_REPO>, local]   (+ drive before local with --drive)
+  # drive: false              # --drive / --no-drive: also use Google Drive as a fallback store (browser sign-in on the VM)
+  # pc_copy: full             # --pc-copy: what go downloads to this PC while training: full = everything, light = samples only,
+  #                           #   none = nothing. light/none need a write location; if the upload is not confirmed at the end,
+  #                           #   go downloads the checkpoints anyway before the VM is released.
+  # hub_repo: ""              # shortcut for write/read: "<hf-user>/<private-repo>" (same as HF_RUNS_REPO in .env)
+  # order: [hub, drive, upload]   # legacy read order, only used when read is empty (hub = hf, upload = local)
+
+train:
+  # steps: null               # --steps (default: the model's "steps" in cli/models.json)
+  # rank: 32                  # --rank (alpha = rank)
+  # lr: 0.0001                # --lr
+  # save_every: 250           # --save-every
+  # sample_every: null        # --sample-every (default = save_every)
+  # batch: null               # --batch (default 1, or the settings probe's recorded best). Set = the probe's best is NOT used
+  # gc: null                  # --gc / --no-gc: gradient checkpointing (default on)
+  # level: null               # --level 0-3: memory level (default from VRAM)
+  # fresh_optimizer: false    # --fresh-optimizer / --no-fresh-optimizer
+
+eval:
+  # driver: toolkit           # --eval-driver toolkit | fast (fast is UNVERIFIED on a GPU)
+  # tier: full                # --eval-tier full | quick
+  # batch: 2                  # --eval-batch (fast driver only)
+  # ckpts: null               # --ckpts for the eval command, e.g. "3000,3500,final"
+  # after_training: true      # --eval / --no-eval: render the reference sheets at the end of go
+
+# Per-model values: any train key above, or a cli/models.json key (train_repo, eval_steps, eval_guidance, ...), for ONE model.
+# Beats the train: section of the same file. Example (placeholders):
+# models:
+#   moss:
+#     batch: 2
+#     gc: true
+#     steps: 3000

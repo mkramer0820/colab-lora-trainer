@@ -1,6 +1,8 @@
 .env
+cc_config.local.yaml
 out/
 *.safetensors
 *.pt
 *.zip
+*.log
 __pycache__/

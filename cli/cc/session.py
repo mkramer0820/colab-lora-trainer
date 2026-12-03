@@ -6,13 +6,54 @@ from . import colab as co
 from . import train as tr
 
 
+def session_hardware(name=None):
+    """Hardware string `colab sessions` reports for the named session ('A100', 'CPU', ...), '' if not listed."""
+    name = name or C.SESSION
+    rc, out, err = co.colab("sessions", timeout=120, label="colab sessions")
+    for line in (out or "").splitlines():
+        if line.strip().startswith(f"[{name}]"):
+            for part in line.split("|"):
+                if part.strip().lower().startswith("hardware:"):
+                    return part.split(":", 1)[1].strip()
+            return "?"
+    return ""
+
+
+def _is_gpu(hw):
+    return bool(hw) and hw.upper() not in ("CPU", "?", "TPU") and not hw.upper().startswith("V5E") and not hw.upper().startswith("V6E")
+
+
+def drop_non_gpu(where):
+    """A session with our name that is NOT a GPU (Colab sometimes leaves a CPU runtime under the name after a failed GPU
+    request, 2026-12-03) blocks every later request. Release it. Returns True if one was released."""
+    hw = session_hardware()
+    if hw and not _is_gpu(hw):
+        C.log(f"{where}: session '{C.SESSION}' is a {hw} runtime, not a GPU -> releasing it")
+        co.colab("stop", "-s", C.SESSION, timeout=180)
+        return True
+    return False
+
+
 def acquire():
-    """Reuse the session if it is alive, else request an A100 until one is assigned."""
+    """Reuse the session if it is alive AND a GPU, else request an A100 until one is assigned."""
     C.log(f"looking for an existing session '{C.SESSION}' to re-attach (a 'not found' here is normal on a fresh start)")
-    g = co.vm("gpu()", timeout=60) if co.upload(C.VM_JOB, "/content/vm_job.py", tries=1) else None
+    hw = session_hardware()
+    if not hw:
+        # Not listed: never touch it over ssh/scp. The colab ssh proxy CREATES a (CPU) runtime under the name when none
+        # exists, and Colab refuses ssh on CPU runtimes (HTTP 403) -> the run hung on a CPU 'lora01' (2026-12-03).
+        C.log(f"no session '{C.SESSION}' listed -> requesting a new GPU")
+        g = None
+    elif not _is_gpu(hw):
+        C.log(f"re-attach: session '{C.SESSION}' is a {hw} runtime, not a GPU -> releasing it")
+        co.colab("stop", "-s", C.SESSION, timeout=180)
+        g = None
+    else:
+        g = co.vm("gpu()", timeout=60) if co.upload(C.VM_JOB, "/content/vm_job.py", tries=1) else None
     if g and g.get("ok"):
         C.log(f"session {C.SESSION} alive: {g['name']} {g['vram_gb']} GB")
         return g
+    if g is not None:
+        drop_non_gpu("re-attach")   # alive but gpu() said no GPU
     C.STATE["phase"] = "acquiring"
     n = 0
     while True:
@@ -22,7 +63,17 @@ def acquire():
         tr.write_status({"line": f"attempt {n}: requesting {' '.join(ask[1:])}"})
         rc, out, err = co.colab_wait(["new", "-s", C.SESSION, *ask], C.ASK_MIN * 60, f"attempt {n}")
         if rc == 0:
-            g = co.vm("gpu()", timeout=120) if co.upload(C.VM_JOB, "/content/vm_job.py") else None
+            hw = session_hardware()
+            if hw and not _is_gpu(hw):
+                C.log(f"attempt {n}: Colab assigned a {hw} runtime instead of a GPU -> releasing it")
+                co.colab("stop", "-s", C.SESSION, timeout=180)
+                time.sleep(random.randint(*C.RETRY_SEC)); continue
+            g = None
+            for _ in range(3):   # a real GPU whose first call drops must not be released by mistake
+                g = co.vm("gpu()", timeout=120) if co.upload(C.VM_JOB, "/content/vm_job.py") else None
+                if g and g.get("ok"):
+                    break
+                time.sleep(10)
             if g and g.get("ok") and any(a in g["name"] for a in C.ALLOWED):
                 C.log(f"GOT {g['name']} {g['vram_gb']} GB after {n} attempt(s)")
                 if C.BEEP:
@@ -40,6 +91,8 @@ def acquire():
             C.log_raw(f"attempt {n}: colab new {' '.join(ask)} -> rc={rc}", (out or "") + ("\n--- stderr ---\n" + err if err else ""))
         if rc == 124:   # we stopped waiting; release anything Colab assigns late so it does not burn units
             co.colab("stop", "-s", C.SESSION, timeout=180)
+        else:
+            drop_non_gpu(f"attempt {n}")   # a failed request can leave a CPU runtime under our name
         if C.ANY_A100 and "--high-mem" in ask:
             C.log("  trying a plain A100 (40 GB is fine) right away")
             continue
@@ -74,7 +127,8 @@ def bootstrap(g, drive=False, data=True):
             return False
     finally:
         tmp.unlink(missing_ok=True)
-    s = co.vm("setup()")
+    from . import envcache
+    s = co.vm(envcache.setup_call())
     if not s:
         return False
     if drive:   # env build runs in the background: ask for Drive now, while you are still at the screen
@@ -126,10 +180,15 @@ def bootstrap(g, drive=False, data=True):
     r = dataset() if data else True   # eval-only: no dataset, no resume
     if r is not True:
         return r
-    ck = tr.newest_ckpt() if data else None   # resume files upload during the env build too (A1), unless training already runs on this VM
-    if ck and C.STEPS > ck[1]:
+    from .stores import StoreError
+    try:
+        rstep = tr.resume_step() if data else None   # resume files go up during the env build too (A1), unless training already runs on this VM
+    except StoreError as e:
+        C.log(f"STOP: {e}. Not starting: an unreadable HF repo could hide a checkpoint and the run would restart at step 0")
+        sys.exit(1)
+    if rstep and C.STEPS > rstep:
         if not (co.vm(f"status({C.NAME!r}, {C.STEPS})") or {}).get("running"):
-            C.log(f"uploading the resume checkpoint (step {ck[1]}) while the environment builds")
+            C.log(f"putting the resume checkpoint (step {rstep}) on the VM while the environment builds")
             C.STATE["resume"] = tr.push_resume()
     t0 = time.time()
     while s.get("state") not in ("done", "failed"):

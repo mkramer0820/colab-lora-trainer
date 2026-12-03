@@ -561,6 +561,16 @@ def main(argv):
     os.makedirs(out, exist_ok=True)
     scenes = scene_list(CFG, E)
     log = lambda m: print(m, flush=True)
+    if CFG.get("extra_lora"):   # eval profile with a second LoRA (Z-Image Turbo + DistillPatch): one merged file per checkpoint first
+        try:
+            sys.path.insert(0, CFG["vm_dir"])
+            import vm_job
+            CFG["candidates"] = vm_job.prepare_profile_loras(CFG, log)
+        except Exception as e:
+            msg = "profile LoRA merge failed: " + type(e).__name__ + ": " + str(e)[:300]
+            json.dump({"phase": "failed", "error": msg, "done": 0, "total": 0}, open(out + "/progress.json", "w"))
+            log("FATAL " + msg)
+            return 1
     run = Runner(CFG, E, scenes, None, log)
     t_start = time.time()
     need = any(not os.path.exists(img_path(out, c["slug"], s["i"])) for c in CFG["candidates"] for s in scenes)

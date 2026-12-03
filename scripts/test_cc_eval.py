@@ -50,13 +50,35 @@ def fake_vm(call, timeout=120, tries=3):
     calls.append(call.split("(")[0])
     return {"ok": RESULTS.get(call.split("(")[0], False), "error": "x"}
 co.vm = fake_vm; co.upload_big = lambda f, r: calls.append("upload") or True
-C.storage = lambda: {"hub_repo": "u/r", "order": ["hub", "drive", "upload"]}
+import cc.stores as _st
 f = d / "r_000003000.safetensors"
+C.PLAN = _st.make_plan(drive=True, hub_repo="u/r")   # read order: hf, drive (only because --drive), local
 RESULTS = {"fetch_from_hub": True}; calls.clear(); ok(ev.put_ckpt(f.name, f) and calls == ["fetch_from_hub"], "hub first when it works")
-RESULTS = {"resume_from_drive": True}; calls.clear(); ok(ev.put_ckpt(f.name, f) and calls == ["fetch_from_hub", "resume_from_drive"], "drive when hub fails")
+RESULTS = {"resume_from_drive": True}; calls.clear(); ok(ev.put_ckpt(f.name, f) and calls == ["fetch_from_hub", "resume_from_drive"], "drive when hub fails (--drive)")
 RESULTS = {}; calls.clear(); ok(ev.put_ckpt(f.name, f) and calls == ["fetch_from_hub", "resume_from_drive", "upload"], "upload last")
-C.storage = lambda: {"hub_repo": "", "order": ["hub", "drive", "upload"]}
+C.PLAN = _st.make_plan(hub_repo="u/r")               # Drive is OFF unless asked for: hf, then this PC
+RESULTS = {}; calls.clear(); ok(ev.put_ckpt(f.name, f) and calls == ["fetch_from_hub", "upload"], "no --drive: Drive is never tried")
+RESULTS = {"fetch_from_hub": True}; calls.clear()
+got_calls = []; _vm = co.vm
+co.vm = lambda call, timeout=120, tries=3: (got_calls.append(call), {"ok": True})[1]
+ok(ev.put_ckpt("r_000009000.safetensors", None, size=12345) and "12345" in got_calls[0] and "'u/r'" in got_calls[0], "no PC copy: the HF fetch is checked against the size from the listing")
+co.vm = _vm
+RESULTS = {}; calls.clear(); ok(not ev.put_ckpt("r_000009000.safetensors", None, size=5) and calls == ["fetch_from_hub"], "no PC copy + not on the Hub: fails, no upload")
+C.PLAN = _st.make_plan(drive=True, hub_repo="")      # no hub repo, --drive
 RESULTS = {"resume_from_drive": True}; calls.clear(); ok(ev.put_ckpt(f.name, f) and calls == ["resume_from_drive"], "no hub_repo = hub skipped")
+RESULTS = {"resume_from_drive": True}; calls.clear(); ok(ev.put_ckpt("r_000009000.safetensors", None) and calls == ["resume_from_drive"], "no PC copy: Drive only")
+RESULTS = {}; calls.clear(); ok(not ev.put_ckpt("r_000009000.safetensors", None) and calls == ["resume_from_drive"], "no PC copy + not on Drive: fails, no upload")
+C.PLAN = _st.make_plan(hub_repo="")
+# vm_job.resume_from_drive with size None: by exact name
+_dr = tempfile.mkdtemp(); os.makedirs(_dr + "/drive/MyDrive"); os.makedirs(_dr + "/runs/rr")
+open(_dr + "/runs/rr/rr_000001500.safetensors", "wb").write(b"x" * 10)
+_old = (v.C, v.DRIVE_ROOT, v.OUT); v.C, v.DRIVE_ROOT, v.OUT = _dr, _dr + "/runs", _dr + "/out"
+import io as _io2, contextlib as _cl2
+with _cl2.redirect_stdout(_io2.StringIO()) as _o: v.resume_from_drive("rr", "rr_000001500.safetensors", None, opt=False)
+ok('"ok": true' in _o.getvalue().lower() and os.path.getsize(_dr + "/out/rr/rr_000001500.safetensors") == 10, "Drive copy by name (size None)")
+with _cl2.redirect_stdout(_io2.StringIO()) as _o: v.resume_from_drive("rr", "rr_000002000.safetensors", None, opt=False)
+ok("missing" in _o.getvalue().lower(), "Drive copy by name: MISSING reported")
+v.C, v.DRIVE_ROOT, v.OUT = _old
 # fetch_packed: one tar + one scp, extracted into dest (keeps <checkpoint>/NN.jpg layout)
 import shutil as _sh, io as _io, contextlib as _cl
 vmdir = tempfile.mkdtemp(); os.makedirs(vmdir + "/eval_turbo/s03000")

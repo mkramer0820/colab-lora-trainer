@@ -5,7 +5,7 @@
 Fakes: `colab` is replaced by a function that runs the remote command locally (vm_job.py with VM_JOB_ROOT = temp dir);
 scp is replaced by a local file copy. The fake refuses any call that names the session lora01 (the live training session).
 Prints PASS/FAIL per check; exit code 1 if any failed. Writes only into a temp dir. Real-session results are NOT covered
-here: use `python cli/cc_train.py sshtest --session NAME --go` for that (see docs/tasks/NEXT_A_codebase_cleanup.md).
+here: use `python cli/cc_train.py sshtest --session NAME --go` for that (see archive/docs/tasks/NEXT_A_codebase_cleanup.md).
 """
 import json, os, shlex, subprocess, sys, tempfile
 from pathlib import Path

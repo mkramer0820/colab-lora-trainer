@@ -36,7 +36,8 @@ full, st, suf = v.eval_scenes(E, "full", 40)
 ok(len(full) == len(E["prompts"]) and st == 40 and suf == "" and full[0] == {"i": 0, "w": int(E["prompts"][0]["w"]), "h": int(E["prompts"][0]["h"])}, "full tier: every scene, own size, model steps")
 q, st, suf = v.eval_scenes(E, "quick", 40)
 labels = [E["prompts"][s["i"]]["label"] for s in q]
-ok(len(q) == 8 and st == 20 and "quick" in suf, "quick tier: 8 scenes, 20 steps for a 40-step model")
+ok(len(q) == 8 and st == 40 and "quick" in suf, "quick tier: 8 scenes, the model's full 40 steps (only the size drops)")
+ok(v.eval_scenes({**E, "quick": {**E["quick"], "steps_override": 20}}, "quick", 40)[1] == 20, "quick steps_override honoured")
 ok(sum("BLEED" in l for l in labels) >= 2 and any("NO TRIGGER" in l for l in labels), f"quick tier has BLEED + NO-TRIGGER: {labels}")
 ok({(s["w"], s["h"]) for s in q} == {(768, 1152), (1152, 768)}, "quick tier: short side 768, aspect kept")
 ok([s["i"] for s in q] == sorted(s["i"] for s in q), "quick tier keeps prompt-file order")
@@ -263,7 +264,7 @@ try:
 finally:
     _sp.Popen, _sp.run, _t.sleep = real_popen, real_run, real_sleep
 ok(sorted(os.listdir(out + "/s03000")) == [f"{i:02d}.jpg" for i in idx], "old driver, quick tier: NN.jpg keeps the scene numbers")
-ok(FakeProc.sizes[0][0] == ef.tier_size(int(E["prompts"][idx[0]]["w"]), int(E["prompts"][idx[0]]["h"]), 768) and FakeProc.sizes[0][-1] == 20 and len(FakeProc.sizes[0]) == 9, "old driver gets quick sizes + steps")
+ok(FakeProc.sizes[0][0] == ef.tier_size(int(E["prompts"][idx[0]]["w"]), int(E["prompts"][idx[0]]["h"]), 768) and FakeProc.sizes[0][-1] == CFG["eval_steps"] and len(FakeProc.sizes[0]) == 9, "old driver gets quick sizes + steps")
 ok(len(list(Path(out).glob("turbo_*.jpg"))) == 8, "old driver: one sheet per quick scene")
 
 # ------------------------------------------------------------------ vm_job.eval_start / eval_status (no process)
@@ -299,8 +300,8 @@ r = call(v.eval_start, "r", model="flux3_klein", steps=[3000, 3500], final=False
 cfg = json.load(open(v.EVAL_DIR + "/quick/config.json"))
 ok(r["ok"] and r["scenes"] == 8 and popen[-1][2].endswith("/eval_fast.py") and popen[-1][3].endswith("/quick/config.json"),
    "fast + quick: starts eval_fast.py with eval_turbo/quick/config.json")
-ok(cfg["eval_steps"] == 20 and cfg["batch"] == 3 and cfg["driver"] == "fast" and len(cfg["scenes"]) == 8 and "quick" in cfg["eval_label"],
-   "quick config: 20 steps, batch, 8 scenes, label says quick")
+ok(cfg["eval_steps"] == json.load(open(Path(v.__file__).parent / "models.json"))["flux3_klein"]["eval_steps"] and cfg["batch"] == 3 and cfg["driver"] == "fast" and len(cfg["scenes"]) == 8 and "quick" in cfg["eval_label"],
+   "quick config: the model's full eval_steps, batch, 8 scenes, label says quick")
 r = call(v.eval_start, "r", model="flux3_klein", steps=[3000], final=False)
 cfg = json.load(open(v.EVAL_DIR + "/config.json"))
 ok(r["ok"] and popen[-1][2].endswith("/eval_driver.py") and cfg["scenes"] is None and cfg["eval_steps"] == 40 and cfg["eval_label"] == "L",
@@ -321,7 +322,7 @@ ok(call(v.eval_status)["running"] and call(v.eval_start, "r")["note"].startswith
 from cc import common as C, evalrun as ev
 import cc_train
 got = {}
-ev.eval_only = lambda ck, keep=False, drive=False: got.update(ck=ck, call=ev.eval_call([3000], False), d=C.EVAL_DRIVER, t=C.EVAL_TIER, b=C.EVAL_BATCH)
+ev.eval_only = lambda ck, keep=False, drive=False, profile=None: got.update(ck=ck, call=ev.eval_call([3000], False), d=C.EVAL_DRIVER, t=C.EVAL_TIER, b=C.EVAL_BATCH)
 C.single_instance = lambda: None
 def cli(*args):
     sys.argv = ["cc_train.py", *args]

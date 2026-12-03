@@ -42,12 +42,33 @@ SSH_DEFAULT_KEY = "~/.ssh/colab_ed25519.pub"
 LOG       = ROOT / "out" / "cc_train.log"
 
 
+def _log_targets():
+    """out/cc_train.log in the repo, plus <run out>/cc_train.log when the run's --out is elsewhere (e.g. a Google Drive
+    folder), so the log syncs to every PC with the checkpoints."""
+    t = [LOG]
+    try:
+        run_log = Path(LOCAL_OUT) / "cc_train.log"
+        if run_log.resolve() != LOG.resolve():
+            t.append(run_log)
+    except Exception:
+        pass
+    return t
+
+
+def _append(text):
+    for f in _log_targets():
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            with open(f, "a", encoding="utf-8") as h:
+                h.write(text)
+        except OSError:
+            pass   # a missing/unsynced Drive folder must never break the run
+
+
 def log(msg):
     line = time.strftime("%H:%M:%S ") + msg
     print(line, flush=True)
-    LOG.parent.mkdir(parents=True, exist_ok=True)
-    with open(LOG, "a", encoding="utf-8") as f:
-        f.write(time.strftime("%Y-%m-%d ") + line + "\n")
+    _append(time.strftime("%Y-%m-%d ") + line + "\n")
 
 
 def log_raw(title, text):
@@ -55,8 +76,7 @@ def log_raw(title, text):
     block = f"RAW {title}:\n" + "\n".join("    " + l for l in (text or "(empty)").strip().splitlines() or ["(empty)"]) + "\n"
     if not QUIET:
         print(block, end="", flush=True)
-    with open(LOG, "a", encoding="utf-8") as f:
-        f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + block)
+    _append(time.strftime("%Y-%m-%d %H:%M:%S ") + block)
 
 
 # ------------------------------------------------------------------ ssh transport
@@ -71,16 +91,60 @@ def env_get(key):
     return v
 
 
-STORAGE_JSON = Path(__file__).resolve().parents[1] / "storage.json"
+STORAGE_JSON = Path(__file__).resolve().parents[1] / "storage.json"   # legacy; cc_config.yaml storage: replaces it
+CONFIG = None            # the resolved cc.config.Config of this run, set by cc_train.main(); loaded on first use otherwise
+REG_OVERRIDES = {}       # model -> {models.json key: value} from `models.<model>:` blocks of the config files
+
+
+def get_config():
+    """The resolved config (cc_config.yaml + local + env). Scripts that never call cc_train.main() get it loaded here, once."""
+    global CONFIG
+    if CONFIG is None:
+        from . import config as _cf
+        CONFIG = _cf.load(root=ROOT, models_json=MODELS_JSON, storage_json=STORAGE_JSON)
+    return CONFIG
+
+
+def registry():
+    """cli/models.json plus the `models.<model>:` overrides of the config files (what the VM gets as /content/models.json)."""
+    import json as _j
+    reg = _j.load(open(MODELS_JSON))
+    for m, o in REG_OVERRIDES.items():
+        if m in reg:
+            reg[m] = {**reg[m], **o}
+    return reg
+
+
+def registry_file():
+    """Path of the models.json to upload to the VM: the committed file, or a merged copy when a config file overrides registry keys."""
+    if not REG_OVERRIDES:
+        return MODELS_JSON
+    import json as _j
+    f = ROOT / "out" / "models.merged.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(_j.dumps(registry(), indent=1), encoding="utf-8")
+    return f
 
 
 def storage():
-    """cli/storage.json + HF_RUNS_REPO from .env / environment (wins)."""
-    import json as _j
-    cfg = _j.load(open(STORAGE_JSON)) if STORAGE_JSON.exists() else {}
-    cfg["hub_repo"] = env_get("HF_RUNS_REPO") or cfg.get("hub_repo", "")
-    cfg.setdefault("order", ["hub", "drive", "upload"])
-    return cfg
+    """Legacy view: {"hub_repo", "order"} from cc_config.yaml `storage:` (HF_RUNS_REPO in .env wins). Used by scripts/push_ckpts_to_hub.py."""
+    cf = get_config()
+    return {"hub_repo": cf.get("storage", "hub_repo") or "", "order": list(cf.get("storage", "order"))}
+
+
+PLAN = None   # cc.stores.Plan of this run (write/read locations, pc_copy, drive); set by cc_train.main() from the flags + config
+PC_COPY = "full"
+
+
+def storage_plan():
+    """Where the VM writes the run and where a resume/eval reads it from. Built from the config alone when main() has not set it."""
+    global PLAN
+    if PLAN is None:
+        from .stores import make_plan
+        cf = get_config()
+        PLAN = make_plan(cf.get("storage", "write"), cf.get("storage", "read"), cf.get("storage", "drive"), cf.get("storage", "hub_repo"),
+                         cf.get("storage", "order"), cf.get("storage", "pc_copy"))
+    return PLAN
 
 
 BUSY = "Already-active SSH session"   # colab allows ONE `colab ssh` connection per runtime (HTTP 429 for a second)
@@ -97,6 +161,10 @@ TURBO_EVAL = True
 EVAL_MAX_MIN = 120
 EVAL_DRIVER = "toolkit"   # --eval-driver: toolkit = one run.py per checkpoint (tested); fast = cli/eval_fast.py (UNVERIFIED)
 EVAL_TIER   = "full"      # --eval-tier: full = all scenes, full size/steps; quick = quick scenes from the prompts file
+ENV_CACHE   = True        # --env-cache / --no-env-cache: restore/save the packed environment (HF repo env/), see cc/envcache.py
+ENV_REFRESH = False       # --env-cache-refresh: build normally and replace the archive of this fingerprint
+ENV_SESSION = "lt_envbuild"   # env-build: its own Colab session name (never the training one)
+PROFILE     = None        # --profile: one named eval profile of the model (models.json eval_profiles), else the default sheets
 EVAL_BATCH  = 2           # --eval-batch: images per render call in the fast driver (falls back to 1 on OOM)
 EVAL_FAST   = Path(__file__).resolve().parents[1] / "eval_fast.py"
 
